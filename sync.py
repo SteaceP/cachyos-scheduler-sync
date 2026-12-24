@@ -39,6 +39,7 @@ SCX_LOADER_CONFIG_PATHS = (
 )
 
 DEFAULT_STABILIZATION_MS = 750
+POLL_INTERVAL_SECONDS = 2
 SCHEDULER_ID = re.compile(r'^(?:default|scx_[a-zA-Z0-9_+.-]+)$')
 OPS_SCHED_RE = re.compile(
     r'^(?:scx_)?([a-zA-Z][a-zA-Z0-9+.-]*(?:_[a-zA-Z][a-zA-Z0-9+.-]*)*?)(?:_\d+.*)?$'
@@ -394,7 +395,7 @@ def request(path: str, token: str, api_url: str, method: str = 'GET') -> dict:
 
 
 class SchedulerMonitor:
-    """React to scx_loader and scx.service D-Bus notifications."""
+    """Monitor scheduler changes via D-Bus signals and lightweight periodic checks."""
 
     def __init__(self, root: Path | None = None):
         self.root = root
@@ -551,6 +552,7 @@ class SchedulerMonitor:
 
             observed = get_scheduler_state(self.bus)
             if observed is None:
+                self.default_since = None
                 if not self.transition_logged:
                     LOG.info('Scheduler transition detected; waiting for stable state')
                     self.transition_logged = True
@@ -632,6 +634,21 @@ class SchedulerMonitor:
             self.schedule_retry(5)
         return GLib.SOURCE_REMOVE
 
+    def poll_scheduler(self):
+        if STOP:
+            return GLib.SOURCE_REMOVE
+        if self.sync_source is not None or self.retry_source is not None:
+            return GLib.SOURCE_CONTINUE
+        if self.last_settings is not None and not self.last_settings[0]:
+            return GLib.SOURCE_CONTINUE
+        try:
+            observed = get_scheduler_state(self.bus)
+            if observed is None or observed != self.last_observed:
+                self.queue_sync(0)
+        except (OSError, ValueError, TypeError) as exc:
+            LOG.warning('Scheduler state check failed: %s', exc)
+        return GLib.SOURCE_CONTINUE
+
     def refresh_settings(self):
         if STOP:
             return GLib.SOURCE_REMOVE
@@ -678,6 +695,7 @@ class SchedulerMonitor:
         self.connect()
         self.refresh_catalog()
         GLib.timeout_add_seconds(2, self.refresh_settings)
+        GLib.timeout_add_seconds(POLL_INTERVAL_SECONDS, self.poll_scheduler)
         GLib.timeout_add_seconds(30, self.refresh_catalog)
         GLib.timeout_add_seconds(10, self.check_bus)
         try:

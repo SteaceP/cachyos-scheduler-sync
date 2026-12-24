@@ -457,6 +457,82 @@ class TestSchedulerMonitorRunSync(unittest.TestCase):
                 self.assertEqual(retries, [5])
                 self.assertIsNone(monitor.last_success)
 
+    def test_run_sync_clears_default_since_on_transition(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self._setup_root(
+                tmp,
+                {
+                    'enabled': True,
+                    'scheduler_modes': {'default': self.UID_A},
+                    'scx_loader_modes': {},
+                    'api_url': 'http://127.0.0.1:11987',
+                },
+            )
+            monitor = sync.SchedulerMonitor(root=root)
+            monitor.default_since = 123.0
+            retries = []
+            monitor.schedule_retry = lambda seconds=5: retries.append(seconds)
+            with patch.object(sync, 'get_scheduler_state', return_value=None):
+                monitor.run_sync()
+            self.assertIsNone(monitor.default_since)
+            self.assertEqual(retries, [1])
+
+    def test_poll_scheduler_triggers_sync_on_scheduler_or_mode_change(self):
+        monitor = sync.SchedulerMonitor()
+        monitor.last_settings = (True, (), (), 'http://127.0.0.1:11987')
+        monitor.last_observed = ('default', None)
+        queued = []
+        monitor.queue_sync = lambda delay_ms=350: queued.append(delay_ms)
+
+        with patch.object(sync, 'get_scheduler_state', return_value=('default', None)):
+            self.assertEqual(monitor.poll_scheduler(), sync.GLib.SOURCE_CONTINUE)
+        self.assertEqual(queued, [])
+
+        with patch.object(
+            sync, 'get_scheduler_state', return_value=('scx_lavd', 'gaming')
+        ):
+            self.assertEqual(monitor.poll_scheduler(), sync.GLib.SOURCE_CONTINUE)
+        self.assertEqual(queued, [0])
+
+        monitor.last_observed = ('scx_lavd', 'gaming')
+        with patch.object(
+            sync, 'get_scheduler_state', return_value=('scx_lavd', 'powersave')
+        ):
+            self.assertEqual(monitor.poll_scheduler(), sync.GLib.SOURCE_CONTINUE)
+        self.assertEqual(queued, [0, 0])
+
+    def test_poll_scheduler_triggers_sync_on_transition_state(self):
+        monitor = sync.SchedulerMonitor()
+        monitor.last_settings = (True, (), (), 'http://127.0.0.1:11987')
+        monitor.last_observed = ('scx_lavd', 'gaming')
+        queued = []
+        monitor.queue_sync = lambda delay_ms=350: queued.append(delay_ms)
+
+        with patch.object(sync, 'get_scheduler_state', return_value=None):
+            self.assertEqual(monitor.poll_scheduler(), sync.GLib.SOURCE_CONTINUE)
+        self.assertEqual(queued, [0])
+
+    def test_poll_scheduler_skips_when_pending_or_disabled(self):
+        monitor = sync.SchedulerMonitor()
+        monitor.last_settings = (True, (), (), 'http://127.0.0.1:11987')
+        queued = []
+        monitor.queue_sync = lambda delay_ms=350: queued.append(delay_ms)
+
+        with patch.object(sync, 'get_scheduler_state') as mock_state:
+            monitor.sync_source = 1
+            self.assertEqual(monitor.poll_scheduler(), sync.GLib.SOURCE_CONTINUE)
+            monitor.sync_source = None
+
+            monitor.retry_source = 2
+            self.assertEqual(monitor.poll_scheduler(), sync.GLib.SOURCE_CONTINUE)
+            monitor.retry_source = None
+
+            monitor.last_settings = (False, (), (), 'http://127.0.0.1:11987')
+            self.assertEqual(monitor.poll_scheduler(), sync.GLib.SOURCE_CONTINUE)
+
+            mock_state.assert_not_called()
+            self.assertEqual(queued, [])
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -11,7 +11,7 @@ Because monitoring happens at the D-Bus and kernel layer, the plugin works regar
 ## Features
 
 - **Automatic Mode Switching:** Applies CoolerControl Modes when the active CPU scheduler or `scx_loader` mode changes.
-- **Native `scx_loader` Integration:** Monitors `org.scx.Loader` directly over D-Bus without polling or triggering D-Bus activation when stopped.
+- **Native `scx_loader` Integration:** Monitors `org.scx.Loader` over D-Bus with lightweight periodic state checks (since `scx_loader` does not emit `PropertiesChanged` signals), without triggering D-Bus activation when stopped.
 - **`scx.service` & Sysfs Fallback:** Also detects schedulers started outside `scx_loader` via `scx.service` or manually.
 - **Dynamic Scheduler Discovery:** Discovers available schedulers from `org.scx.Loader`, `PATH`, and `/etc/scx_loader*.toml` custom paths.
 - **Optional Mode Overrides:** Map `scx_loader` modes (`Auto`, `Gaming`, `PowerSave`, `LowLatency`, `Server`) to override per-scheduler mappings when desired.
