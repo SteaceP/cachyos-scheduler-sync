@@ -90,6 +90,20 @@
       font-size: 13px;
     }
 
+    .notice {
+      margin: 12px 0 16px;
+      padding: 10px 14px;
+      border: 1px solid rgb(var(--colors-border-one));
+      border-radius: 8px;
+      background: rgb(var(--colors-bg-one));
+      color: rgb(var(--colors-text-color));
+      font-size: 13px;
+    }
+
+    [hidden] {
+      display: none;
+    }
+
     .mapping-row {
       padding: 4px 0;
     }
@@ -221,6 +235,10 @@
         cooling Mode.
       </p>
 
+      <p id="no-modes-notice" class="notice" role="note" hidden>
+        No CoolerControl Modes found. Create Modes in CoolerControl (Modes → +) first, then click Refresh Scheduler List.
+      </p>
+
       <div id="mapping"></div>
 
       <p class="help-text">
@@ -341,6 +359,8 @@
     async function render() {
       const config = await getPluginConfig(true);
       availableModes = await getModes(true);
+      document.getElementById("no-modes-notice").hidden =
+        availableModes.length > 0;
 
       document.getElementById("enabled").checked =
         config.enabled !== false;
