@@ -1,0 +1,6 @@
+{
+  "enabled": true,
+  "scheduler_modes": {},
+  "scx_loader_modes": {},
+  "api_url": "http://127.0.0.1:11987"
+}

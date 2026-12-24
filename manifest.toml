@@ -1,0 +1,6 @@
+id = "cachyos_scheduler_sync"
+type = "integration"
+description = "Synchronize CachyOS sched-ext scheduler changes with CoolerControl Modes."
+executable = "sync.py"
+privileged = false
+version = "0.1.0"

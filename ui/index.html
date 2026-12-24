@@ -1,0 +1,519 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CachyOS Scheduler Sync</title>
+
+  <script src="/plugins/lib/cc-plugin-lib.js"></script>
+
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      padding: 20px;
+      font: 14px/1.5 system-ui, sans-serif;
+      color: rgb(var(--colors-text-color));
+    }
+
+    .panel {
+      max-width: 760px;
+      padding: 24px;
+      border: 1px solid rgb(var(--colors-border-one));
+      border-radius: 12px;
+      background: rgb(var(--colors-bg-two));
+    }
+
+    h2 {
+      margin: 0;
+      font-size: 22px;
+    }
+
+    h3 {
+      margin: 0 0 8px;
+      font-size: 16px;
+    }
+
+    .muted,
+    .help-text {
+      color: rgb(var(--colors-text-color-secondary));
+    }
+
+    .intro {
+      margin: 8px 0 0;
+    }
+
+    .section {
+      margin-top: 24px;
+      padding-top: 20px;
+      border-top: 1px solid rgb(var(--colors-border-one));
+    }
+
+    .field {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin: 14px 0;
+    }
+
+    .field label {
+      flex: 1;
+      min-width: 150px;
+    }
+
+    .field select,
+    .field input[type="number"],
+    .field input[type="url"] {
+      width: 220px;
+      max-width: 100%;
+      padding: 9px 10px;
+      border: 1px solid rgb(var(--colors-border-one));
+      border-radius: 7px;
+      background: rgb(var(--colors-bg-one));
+      color: inherit;
+      font: inherit;
+    }
+
+    input[type="checkbox"] {
+      width: 18px;
+      height: 18px;
+      cursor: pointer;
+    }
+
+    .help-text {
+      margin: 6px 0 16px;
+      font-size: 13px;
+    }
+
+    .mapping-row {
+      padding: 4px 0;
+    }
+
+    .mapping-note {
+      font-size: 12px;
+      opacity: 0.7;
+    }
+
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-top: 24px;
+    }
+
+    /* CoolerControl supplies these theme variables through runPluginScript.
+       Keep button colors theme-driven rather than forcing a blue/white palette. */
+    button {
+      padding: 10px 18px;
+      border: 1px solid rgb(var(--colors-border-one));
+      border-radius: 8px;
+      background: rgb(var(--colors-bg-one));
+      color: rgb(var(--colors-text-color));
+      font: inherit;
+      font-weight: 600;
+      cursor: pointer;
+      transition: filter 120ms ease;
+    }
+
+    button:hover:not(:disabled) {
+      filter: brightness(1.12);
+    }
+
+    button:focus-visible {
+      outline: 2px solid currentColor;
+      outline-offset: 2px;
+    }
+
+    button:disabled {
+      opacity: 0.5;
+      cursor: wait;
+    }
+
+    #status {
+      min-height: 22px;
+      margin-top: 16px;
+      font-size: 13px;
+    }
+
+    #status.success {
+      color: rgb(var(--colors-text-color));
+    }
+
+    #status.error {
+      color: rgb(var(--colors-text-color));
+    }
+
+    .footer-note {
+      margin-top: 20px;
+      font-size: 12px;
+    }
+
+    @media (max-width: 480px) {
+      body {
+        padding: 12px;
+      }
+
+      .panel {
+        padding: 16px;
+      }
+
+      .field {
+        align-items: flex-start;
+      }
+
+      .field select,
+      .field input[type="number"],
+      .field input[type="url"] {
+        width: 100%;
+      }
+
+      .actions button {
+        width: 100%;
+      }
+    }
+  </style>
+</head>
+
+<body>
+  <main class="panel">
+    <header>
+      <h2>
+        CachyOS Scheduler Sync
+      </h2>
+      <p class="intro muted">
+        Automatically switch CoolerControl cooling Modes when the active
+        sched-ext CPU scheduler or scx_loader mode changes.
+      </p>
+    </header>
+
+    <section class="section">
+      <h3>General Settings</h3>
+
+      <div class="field">
+        <label for="enabled">Enable automatic synchronization</label>
+        <input id="enabled" type="checkbox">
+      </div>
+
+      <div class="field">
+        <label for="api_url">CoolerControl API URL</label>
+        <input id="api_url" type="url" value="http://127.0.0.1:11987" required>
+      </div>
+      <p class="help-text">Use the default loopback address unless CoolerControl uses a custom address or port.</p>
+
+      <p class="help-text">
+        Scheduler changes are detected automatically through scx_loader and
+        systemd D-Bus notifications, with kernel sysfs fallback. No scheduler
+        polling interval is required.
+      </p>
+    </section>
+
+    <section class="section">
+      <h3>Scheduler Mode Mappings</h3>
+
+      <p class="help-text">
+        Choose which CoolerControl Mode should activate when each CPU
+        scheduler is running. Select "No change" to keep the current
+        cooling Mode.
+      </p>
+
+      <div id="mapping"></div>
+
+      <p class="help-text">
+        Available schedulers are discovered automatically every 30 seconds.
+        Use Refresh Scheduler List to reload the latest discovered entries.
+      </p>
+    </section>
+
+    <section class="section">
+      <h3>scx_loader Mode Overrides (Optional)</h3>
+
+      <p class="help-text">
+        When a scheduler is started via scx_loader with a predefined mode, a
+        configured override here takes precedence over the per-scheduler
+        mapping above. Overrides do not apply to the default kernel scheduler
+        or schedulers launched with custom arguments.
+      </p>
+
+      <div id="scx-mode-mapping"></div>
+    </section>
+
+    <section class="section">
+      <h3>Apply Changes</h3>
+
+      <p class="help-text">
+        Save your settings to apply updated scheduler mappings.
+        Refreshing the scheduler list does not save changes.
+      </p>
+
+      <div class="actions">
+        <button id="save" type="button">
+          Save Settings
+        </button>
+
+        <button id="refresh" type="button">
+          Refresh Scheduler List
+        </button>
+      </div>
+
+      <p id="status" role="status" aria-live="polite"></p>
+    </section>
+
+    <p class="footer-note muted">
+      Uninstalled schedulers may appear in the catalog but cannot be
+      activated until installed. API credentials are stored separately.
+    </p>
+  </main>
+
+  <script>
+    const fallback = [
+      { id: "default", name: "Default (Kernel)", installed: true },
+      { id: "scx_lavd", name: "LAVD", installed: true },
+      { id: "scx_bpfland", name: "BPFLand", installed: true },
+      { id: "scx_cosmos", name: "Cosmos", installed: true },
+      { id: "scx_cake", name: "Cake", installed: true },
+      { id: "scx_flash", name: "Flash", installed: true },
+      { id: "scx_p2dq", name: "P2DQ", installed: true },
+      { id: "scx_rusty", name: "Rusty", installed: true },
+      { id: "scx_eevdf", name: "EEVDF", installed: true },
+      { id: "scx_tickless", name: "Tickless", installed: true }
+    ];
+
+    const scxLoaderModes = [
+      { id: "auto", name: "Auto" },
+      { id: "gaming", name: "Gaming" },
+      { id: "powersave", name: "PowerSave" },
+      { id: "lowlatency", name: "LowLatency" },
+      { id: "server", name: "Server" }
+    ];
+
+    const statusElement = document.getElementById("status");
+    const saveButton = document.getElementById("save");
+    const refreshButton = document.getElementById("refresh");
+
+    let entries = [];
+    let availableModes = [];
+
+    function setStatus(message, type = "") {
+      statusElement.textContent = message;
+      statusElement.className = type;
+    }
+
+    function setBusy(busy) {
+      saveButton.disabled = busy;
+      refreshButton.disabled = busy;
+    }
+
+    function buildModeSelect(id, selected) {
+      const select = document.createElement("select");
+      select.id = id;
+
+      const none = document.createElement("option");
+      none.value = "";
+      none.textContent = "No change";
+      select.append(none);
+
+      for (const mode of availableModes) {
+        const option = document.createElement("option");
+        option.value = mode.uid;
+        option.textContent = mode.name;
+        select.append(option);
+      }
+
+      if (
+        selected &&
+        !availableModes.some(mode => mode.uid === selected)
+      ) {
+        const missing = document.createElement("option");
+        missing.value = selected;
+        missing.textContent = "Missing Mode (" + selected + ")";
+        select.append(missing);
+      }
+
+      select.value = selected;
+      return select;
+    }
+
+    async function render() {
+      const config = await getPluginConfig(true);
+      availableModes = await getModes(true);
+
+      document.getElementById("enabled").checked =
+        config.enabled !== false;
+
+      document.getElementById("api_url").value =
+        config.api_url || "http://127.0.0.1:11987";
+
+      const discovered =
+        Array.isArray(config.discovered_schedulers) &&
+        config.discovered_schedulers.length
+          ? config.discovered_schedulers
+          : fallback;
+
+      const byId = new Map(
+        discovered.map(scheduler => [scheduler.id, scheduler])
+      );
+
+      // Keep configured schedulers visible even if discovery
+      // no longer reports them.
+      for (const id of Object.keys(config.scheduler_modes || {})) {
+        if (!byId.has(id)) {
+          byId.set(id, {
+            id,
+            name: id,
+            installed: false
+          });
+        }
+      }
+
+      entries = [...byId.values()];
+
+      const container = document.getElementById("mapping");
+      container.replaceChildren();
+
+      for (const item of entries) {
+        const row = document.createElement("div");
+        row.className = "field mapping-row";
+
+        const label = document.createElement("label");
+        label.htmlFor = "map-" + item.id;
+        label.textContent = item.name;
+
+        if (item.installed === false) {
+          const note = document.createElement("span");
+          note.className = "mapping-note";
+          note.textContent = " (not installed)";
+          label.append(note);
+        }
+
+        const selected =
+          (config.scheduler_modes || {})[item.id] || "";
+        const select = buildModeSelect("map-" + item.id, selected);
+
+        row.append(label, select);
+        container.append(row);
+      }
+
+      const modeContainer = document.getElementById("scx-mode-mapping");
+      modeContainer.replaceChildren();
+
+      for (const modeItem of scxLoaderModes) {
+        const row = document.createElement("div");
+        row.className = "field mapping-row";
+
+        const label = document.createElement("label");
+        label.htmlFor = "scx-mode-" + modeItem.id;
+        label.textContent = modeItem.name;
+
+        const selected =
+          (config.scx_loader_modes || {})[modeItem.id] || "";
+        const select = buildModeSelect("scx-mode-" + modeItem.id, selected);
+
+        row.append(label, select);
+        modeContainer.append(row);
+      }
+    }
+
+    runPluginScript(async () => {
+      try {
+        await render();
+      } catch (error) {
+        setStatus(
+          "Unable to load settings: " + error.message,
+          "error"
+        );
+      }
+
+      refreshButton.addEventListener("click", async () => {
+        setBusy(true);
+
+        try {
+          await render();
+          setStatus(
+            "Scheduler list refreshed successfully.",
+            "success"
+          );
+        } catch (error) {
+          setStatus(
+            "Refresh failed: " + error.message,
+            "error"
+          );
+        } finally {
+          setBusy(false);
+        }
+      });
+
+      saveButton.addEventListener("click", async () => {
+        setBusy(true);
+
+        try {
+          const mappings = {};
+
+          for (const item of entries) {
+            const uid = document.getElementById(
+              "map-" + item.id
+            ).value;
+
+            if (uid) {
+              mappings[item.id] = uid;
+            }
+          }
+
+          const loaderModeMappings = {};
+
+          for (const modeItem of scxLoaderModes) {
+            const uid = document.getElementById(
+              "scx-mode-" + modeItem.id
+            ).value;
+
+            if (uid) {
+              loaderModeMappings[modeItem.id] = uid;
+            }
+          }
+
+          const apiUrl = document.getElementById("api_url").value.trim().replace(/\/+$/, "");
+          let parsedUrl;
+          try {
+            parsedUrl = new URL(apiUrl);
+          } catch (_) {
+            throw new Error("Enter a valid CoolerControl API URL.");
+          }
+          if (!["http:", "https:"].includes(parsedUrl.protocol) ||
+              !parsedUrl.hostname || parsedUrl.username || parsedUrl.password ||
+              parsedUrl.search || parsedUrl.hash) {
+            throw new Error("API URL must use HTTP(S) without credentials or query parameters.");
+          }
+
+          // Preserve discovery metadata and other settings.
+          const current = await getPluginConfig(true);
+
+          await savePluginConfig({
+            ...current,
+            enabled: document.getElementById("enabled").checked,
+            api_url: apiUrl,
+            scheduler_modes: mappings,
+            scx_loader_modes: loaderModeMappings
+          });
+
+          setStatus(
+            "Settings saved successfully. Changes will be " +
+            "applied automatically.",
+            "success"
+          );
+        } catch (error) {
+          setStatus(
+            "Unable to save settings: " + error.message,
+            "error"
+          );
+        } finally {
+          setBusy(false);
+        }
+      });
+    });
+  </script>
+</body>
+</html>
